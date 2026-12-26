@@ -308,7 +308,7 @@ dialog[open] { animation: belir 180ms cubic-bezier(.2, .7, .2, 1); }
 // ── 00-cekirdek.js ──
 'use strict';
 /* OmniPDR çekirdek: küçük yardımcılar, DOM kurucu, tarih, bildirim, pencere. */
-const O = globalThis.O = { surum: '2.1.0' };
+const O = globalThis.O = { surum: '2.1.1' };
 
 (() => {
   const TARAYICI = typeof document !== 'undefined';
@@ -1166,21 +1166,37 @@ const O = globalThis.O = { surum: '2.1.0' };
 
   // ── Bağlantıyla gelen kod: #d=davet (öğrenci, veli) ya da #k=kurulum (koçun başka cihazı) ──
   const gelen = { davet: '', kurulum: false };
+  /** Koç kurulum kodunu uygular: anahtarlar belleğe alınır, kasa kurulana kadar tarayıcıda saklanır. */
+  function kurulumUygula(kur) {
+    try {
+      const j = JSON.parse(td.decode(K.b64u.coz(kur.slice(KUR_EK.length))));
+      if (!j.t) return false;
+      S.gomulu = j.t; gomulu.depo = j.pd || ''; gomulu.token = j.pt || ''; gelen.kurulum = true;
+      try { localStorage.setItem('omnipdr-kurulum', kur); } catch { /* depolama kapalı */ }
+      return true;
+    } catch { return false; }
+  }
+  /** Yapıştırılan metinde kurulum kodu varsa uygular; bağlantının tamamı da yapıştırılabilir. */
+  function kurulumYapistir(metin) {
+    const m = /OMNIK1\.[A-Za-z0-9_-]+/.exec(String(metin || ''));
+    return !!m && kurulumUygula(m[0]);
+  }
   function adresOku() {
     let h = '';
     try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     const d = /(?:^|&)d=([^&]+)/.exec(h), k = /(?:^|&)k=([^&]+)/.exec(h);
     if (d && d[1].startsWith(ON_EK)) gelen.davet = d[1];
     let kur = k && k[1].startsWith(KUR_EK) ? k[1] : '';
-    try { if (kur) localStorage.setItem('omnipdr-kurulum', kur); else kur = localStorage.getItem('omnipdr-kurulum') || ''; } catch { /* depolama kapalı */ }
-    if (kur && !S.gomulu) {
-      try {
-        const j = JSON.parse(td.decode(K.b64u.coz(kur.slice(KUR_EK.length))));
-        S.gomulu = j.t || ''; gomulu.depo = j.pd || ''; gomulu.token = j.pt || ''; gelen.kurulum = !!j.t;
-      } catch { /* bozuk kod yok sayılır */ }
-    }
+    try { if (!kur) kur = localStorage.getItem('omnipdr-kurulum') || ''; } catch { /* depolama kapalı */ }
+    if (kur && !S.gomulu) kurulumUygula(kur);
   }
   try { adresOku(); } catch { /* tarayıcı dışı ortam */ }
+  // Site zaten açıkken bağlantı aynı sekmede açılırsa sayfa yeniden yüklenmez, yalnız adresin # sonrası değişir.
+  if (typeof window !== 'undefined') window.addEventListener('hashchange', () => {
+    const once = gelen.davet + '|' + gelen.kurulum;
+    adresOku();
+    if (once !== gelen.davet + '|' + gelen.kurulum) O.yay('adres');
+  });
   /** Kod işlendikten sonra adres çubuğundan ve geçici depodan silinir. */
   function adresTemizle() {
     gelen.davet = '';
@@ -1484,7 +1500,7 @@ const O = globalThis.O = { surum: '2.1.0' };
   }
 
   O.pay = {
-    DEPO_AD, WEB, VAPID, YAZILIR, gomulu, gelen, durum, adresTemizle, kurulumKodu, davetYap, davetCoz, baglanti, webAdres, ac, kapat,
+    DEPO_AD, WEB, VAPID, YAZILIR, gomulu, gelen, durum, adresTemizle, kurulumKodu, kurulumYapistir, davetYap, davetCoz, baglanti, webAdres, ac, kapat,
     ogrPaketleri, veliPaket, gunlukAl, kocEsitle, davetDene, rolKur, rolEsitle, otomatikBaslat, bildirimDestek, bildirimAc, bildirimKapat, kararli,
   };
 })();
@@ -2837,12 +2853,14 @@ const O = globalThis.O = { surum: '2.1.0' };
           e.preventDefault();
           const f = O.formOku(form);
           hata.textContent = '';
+          // Anahtar yerine koç kurulum bağlantısı yapıştırıldıysa gerisi kendiliğinden yürür.
+          if (O.pay.kurulumYapistir(f.token)) { otoYokla = null; otoHata = ''; O.ciz(true); return; }
           const bitir = mesgul(dugme, 'GitHub\'a bakılıyor');
           try { bulunan = await O.senk.yokla(f.token, f.depo); O.ciz(); }
           catch (err) { hata.textContent = err.message; bitir(); }
         },
-      }, h('p', 'GitHub anahtarını yapıştır. Verin hesabındaki ' + O.senk.DEPO_AD + ' deposundan kendiliğinden gelir; depo boşsa kasa şimdi kurulur.'),
-        O.alan('GitHub erişim anahtarı', h('input', { type: 'password', name: 'token', required: true, autocomplete: 'off' })),
+      }, h('p', 'Sana bir kurulum bağlantısı gönderildiyse onu buraya yapıştır; başka bir şey gerekmez. Yoksa GitHub anahtarını yapıştır: verin hesabındaki ' + O.senk.DEPO_AD + ' deposundan gelir, depo boşsa kasa şimdi kurulur.'),
+        O.alan('Kurulum bağlantısı ya da GitHub erişim anahtarı', h('input', { type: 'password', name: 'token', required: true, autocomplete: 'off' })),
         h('div.dugmeler.sol', O.anahtarDugme()),
         O.anahtarYardim(),
         h('details', h('summary', 'Depo adın farklıysa'), O.alan('GitHub deposu', h('input', { name: 'depo', placeholder: 'kullanici/' + O.senk.DEPO_AD, autocapitalize: 'none', spellcheck: false }))),
@@ -3027,6 +3045,13 @@ const O = globalThis.O = { surum: '2.1.0' };
       iosTarayici() ? h('div.bilgi-kutu.uyari', h('b', 'iPhone\'da önce uygulamayı kur. '), 'Alttaki paylaş düğmesine, sonra "Ana Ekrana Ekle"ye dokun. Ana ekrana gelen OmniPDR simgesini açıp kaydı orada tamamla. Kod sorulursa koçun gönderdiği bağlantıyı yapıştır.') : null,
       form));
   }
+
+  // Açık sayfada bağlantı değişti (davet ya da kurulum kodu geldi): giriş ekranı o koda göre yeniden kurulur.
+  O.dinle('adres', () => {
+    if (D.S || D.baslik) return;
+    rolSecim = null; bulunan = null; otoYokla = null; otoHata = ''; kurulumMod = 'github';
+    O.ciz(true);
+  });
 
   function girisEkrani() {
     if (D.baslik) { document.documentElement.dataset.rol = D.rolTur; return kilit(); }
@@ -5220,7 +5245,12 @@ const O = globalThis.O = { surum: '2.1.0' };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', O.temaUygula);
   window.addEventListener('pagehide', () => { if (D.S) D.yaz(); });
   // Web sürümü: çevrimdışı açılış ve bildirim için servis çalışanı. Tek dosya ve Android paketinde yoktur.
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !O.android()) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !O.android()) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Yeni sürüm devreye girdiyse ve kasa açık değilse sayfa bir kez yenilenir; adresteki kod korunur.
+    let yenilendi = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!yenilendi && !D.S && navigator.serviceWorker.controller) { yenilendi = true; location.reload(); } });
+  }
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); O.kurIstek = e; O.yay('yenile'); });
   // Öğrenci ve veli cihazında oturum açık kalır; koç her açılışta parolasını yazar.
   if (D.baslik && await D.oturumAc()) await O.acildi(); else O.ciz(true);

@@ -1,6 +1,6 @@
 'use strict';
-// OmniPDR servis çalışanı. Sayfa önbellekten hemen açılır, arkada yenisi indirilir; bir sonraki açılışta yeni sürüm gelir.
-const ONBELLEK = 'omnipdr-f490cad88a2a';
+// OmniPDR servis çalışanı. Sayfa önce ağdan istenir (yeni sürüm hemen gelsin); ağ yoksa ya da 5 saniyede yanıt gelmezse önbellekteki açılır.
+const ONBELLEK = 'omnipdr-ce388302e9a4';
 const KABUK = ['./', 'manifest.webmanifest', 'ios.webmanifest', 'ikon-192.png', 'ikon-512.png', 'ikon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(ONBELLEK).then(c => c.addAll(KABUK)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
@@ -13,8 +13,9 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.open(ONBELLEK).then(async c => {
       const eski = await c.match('./');
       const yeni = fetch(e.request).then(r => { if (r.ok) c.put('./', r.clone()); return r; });
-      if (eski) { yeni.catch(() => {}); return eski; }
-      return yeni;
+      if (!eski) return yeni;
+      yeni.catch(() => {});
+      return Promise.race([yeni, new Promise(coz => setTimeout(() => coz(eski), 5000))]).catch(() => eski);
     }));
     return;
   }
